@@ -60,6 +60,7 @@ class SaleItem extends BaseModel implements JsonResourceful
 
     protected $fillable = [
         'product_id',
+        'combo_code',
         'product_price',
         'net_unit_price',
         'tax_type',

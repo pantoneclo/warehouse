@@ -43,4 +43,9 @@ class WebhookComboPricingTest extends TestCase
 
         $this->assertSame([], $controller->splitComboUnitPrices(73.50, 0));
     }
+
+    public function test_sale_item_fillable_includes_combo_code(): void
+    {
+        $this->assertTrue(in_array('combo_code', (new \App\Models\SaleItem())->getFillable(), true));
+    }
 }

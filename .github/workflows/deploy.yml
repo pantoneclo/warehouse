@@ -6,12 +6,37 @@ on:
       - main # Only deploy on push to main
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v2
+      uses: actions/checkout@v4
+
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.2'
+        extensions: mbstring, xml, ctype, json, bcmath, gd
+
+    - name: Install dependencies
+      run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+    - name: Prepare env
+      run: |
+        cp .env.example .env
+        php artisan key:generate
+
+    - name: Run Unit Tests
+      run: php artisan test --testsuite=Unit
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
 
     - name: Set up SSH key
       uses: webfactory/ssh-agent@v0.5.3
@@ -27,12 +52,13 @@ jobs:
         ssh -o StrictHostKeyChecking=no -o "BatchMode yes" root@$SERVER_IP "
           mkdir -p $SERVER_PATH &&
           cd $SERVER_PATH &&
-          # Check if this is already a git repository
           if [ ! -d .git ]; then
             git init
             git remote add origin $REPO_URL
           fi
           git reset --hard &&
           git clean -df &&
-          git pull origin main
+          git pull origin main &&
+          php artisan migrate --force &&
+          php artisan optimize:clear
         "

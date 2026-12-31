@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API;
 
 use App\Models\Currency;
 use App\Services\ApiService;
+use App\Services\WebhookOrderService;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StockManagementRequest;
 use App\Http\Resources\StockManagementCollection;
@@ -17,6 +18,7 @@ use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
 use App\Models\SalesPayment;
+use App\Models\Shipment;
 use App\Models\Warehouse;
 use App\Models\Country;
 use App\Repositories\StockManagementRepository;
@@ -184,6 +186,9 @@ class StockManagementAPIController extends AppBaseController
                 [
                     'order_process_fee' => 0.85
                 ],
+                [
+                    'tax_type' => $request->input('tax_type', Sale::INCLUSIVE)
+                ],
                 $additionalFields
             );
 
@@ -302,6 +307,7 @@ class StockManagementAPIController extends AppBaseController
                         // Collect sale item data for bulk insert
                         $saleItemsData[] = [
                             'product_id' => $product->id,
+                            'combo_code' => $item['code'],
                             'sale_id' => $sale->id,
                             'product_price' => $unitPrice,
                             'net_unit_price' => $unitPrice,
@@ -351,6 +357,7 @@ class StockManagementAPIController extends AppBaseController
                     // Collect sale item data for bulk insert
                     $saleItemsData[] = [
                         'product_id' => $product->id,
+                        'combo_code' => null,
                         'sale_id' => $sale->id,
                         'product_price' => $item['price'],
                         'net_unit_price' => $item['price'],
@@ -1295,9 +1302,25 @@ class StockManagementAPIController extends AppBaseController
             $newStatus = $statusMap[$operation];
             $order->status = $newStatus;
 
-            // Update payment status if delivered
-            if ($operation == 'Delivered') {
-                $order->payment_status = 1;
+            $webhookService = app(WebhookOrderService::class);
+            $rawPaymentStatus = $request->input('payment_status') ?? data_get($order_details, 'paymentStatus');
+            $requestedPaymentStatus = $webhookService->normalizePaymentStatus($rawPaymentStatus);
+            if ($requestedPaymentStatus !== null) {
+                $webhookService->syncPaymentStatus($order, $requestedPaymentStatus);
+            } elseif ($operation === 'Delivered') {
+                $webhookService->syncPaymentStatus($order, Sale::PAID);
+            }
+
+            $courierService = is_array($order_details) ? ($order_details['courierServices'] ?? []) : [];
+            $trackingNumber = data_get($order_details, 'trackingNumber')
+                ?? $request->input('trackingNumber')
+                ?? $request->input('parcel_number');
+            if (!empty($courierService) || $trackingNumber !== null) {
+                $webhookService->assignCourier($order, [
+                    'code' => $courierService['code'] ?? null,
+                    'name' => $courierService['name'] ?? null,
+                    'parcel_number' => $trackingNumber,
+                ]);
             }
 
             $order->save();
@@ -1831,10 +1854,38 @@ class StockManagementAPIController extends AppBaseController
     public function webHookOrderCourierAssign(Request $request)
     {
         Log::info("Webhook order courier assign received", $request->all());
+
+        $validator = Validator::make($request->all(), [
+            'order_no' => 'required|string',
+            'parcel_company_id' => 'nullable|integer',
+            'courier' => 'nullable|string',
+            'courier_name' => 'nullable|string',
+            'parcel_number' => 'nullable|string',
+            'tracking_number' => 'nullable|string',
+            'status_description' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $sale = Sale::where('order_no', $request->order_no)->first();
+        if (!$sale) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Order not found.',
+            ], 404);
+        }
+
+        $shipment = app(WebhookOrderService::class)->assignCourier($sale, $request->all());
+
         return response()->json([
             'status' => 'success',
             'message' => 'Order courier assigned successfully',
-            'data' => $request->all(),
+            'data' => $shipment,
         ], 200);
     }
 
@@ -1948,28 +1999,13 @@ class StockManagementAPIController extends AppBaseController
     }
 
     /**
-     * Split an external combo unit price across its constituent sale items
-     * so their sum matches the external combo price without rounding drift.
+     * Split an external combo unit price across its constituent sale items.
      *
      * @return array<int, float>
      */
     public function splitComboUnitPrices(float $comboUnitPrice, int $count): array
     {
-        if ($count <= 0) {
-            return [];
-        }
-
-        $totalCents = (int) round($comboUnitPrice * 100);
-        $baseCents = intdiv($totalCents, $count);
-        $remainderCents = $totalCents - ($baseCents * $count);
-
-        $prices = [];
-        for ($i = 0; $i < $count; $i++) {
-            $itemCents = $baseCents + ($i < $remainderCents ? 1 : 0);
-            $prices[] = round($itemCents / 100, 2);
-        }
-
-        return $prices;
+        return app(WebhookOrderService::class)->splitComboUnitPrices($comboUnitPrice, $count);
     }
 
 }

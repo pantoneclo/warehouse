@@ -250,7 +250,7 @@ const SaleDetails = (props) => {
                                             <tr>
                                                 <td className='py-3'>{getFormattedMessage('globally.detail.order.tax')}</td>
                                                 <td className='py-3'>
-                                                    {currencySymbolHendling(allConfigData, currencySymbolToUse, saleDetails && saleDetails.tax_amount > 0 ? saleDetails.tax_amount : '0.00')} ({saleDetails && parseFloat(saleDetails.tax_rate).toFixed(2)}%)
+                                                    {currencySymbolHendling(allConfigData, currencySymbolToUse, saleDetails && saleDetails.tax_amount > 0 ? saleDetails.tax_amount : '0.00')} ({saleDetails && parseFloat(saleDetails.tax_rate).toFixed(2)}%) {saleDetails && Number(saleDetails.tax_type) === 2 ? '(Inc)' : '(Exc)'}
                                                 </td>
                                             </tr>
                                             <tr>
