@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API;
 
 use App\Models\Currency;
 use App\Services\ApiService;
+use App\Services\WebhookOrderService;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StockManagementRequest;
 use App\Http\Resources\StockManagementCollection;
@@ -1301,11 +1302,12 @@ class StockManagementAPIController extends AppBaseController
             $newStatus = $statusMap[$operation];
             $order->status = $newStatus;
 
-            $requestedPaymentStatus = $this->normalizeWebhookPaymentStatus($request->input('payment_status'));
+            $webhookService = app(WebhookOrderService::class);
+            $requestedPaymentStatus = $webhookService->normalizePaymentStatus($request->input('payment_status'));
             if ($requestedPaymentStatus !== null) {
-                $this->syncSalePaymentStatus($order, $requestedPaymentStatus);
+                $webhookService->syncPaymentStatus($order, $requestedPaymentStatus);
             } elseif ($operation === 'Delivered') {
-                $this->syncSalePaymentStatus($order, Sale::PAID);
+                $webhookService->syncPaymentStatus($order, Sale::PAID);
             }
 
             $order->save();
@@ -1865,44 +1867,7 @@ class StockManagementAPIController extends AppBaseController
             ], 404);
         }
 
-        $courierMap = [
-            'GLS' => 1,
-            'EXPEDICO' => 2,
-            'REDEX' => 3,
-            'PACTIC' => 4,
-            'PACKETA' => 5,
-            'PATHAO' => 6,
-            'FAN COURIER' => 7,
-            'FEDEX' => 8,
-            'OVERSEAS' => 9,
-            'WAREHOUSE' => 10,
-            'DHL' => 11,
-        ];
-
-        $parcelCompanyId = $request->input('parcel_company_id');
-        if ($parcelCompanyId === null) {
-            $courierName = strtoupper(trim((string) ($request->input('courier') ?? $request->input('courier_name') ?? '')));
-            if ($courierName !== '' && isset($courierMap[$courierName])) {
-                $parcelCompanyId = $courierMap[$courierName];
-            }
-        }
-
-        $attributes = [];
-        if ($parcelCompanyId !== null) {
-            $attributes['parcel_company_id'] = (int) $parcelCompanyId;
-        }
-        $parcelNumber = $request->input('parcel_number') ?? $request->input('tracking_number');
-        if ($parcelNumber !== null) {
-            $attributes['parcel_number'] = $parcelNumber;
-        }
-        if ($request->filled('status_description')) {
-            $attributes['status_description'] = $request->input('status_description');
-        }
-
-        $shipment = Shipment::updateOrCreate(
-            ['sale_id' => $sale->id],
-            $attributes
-        );
+        $shipment = app(WebhookOrderService::class)->assignCourier($sale, $request->all());
 
         return response()->json([
             'status' => 'success',
@@ -2021,78 +1986,13 @@ class StockManagementAPIController extends AppBaseController
     }
 
     /**
-     * Split an external combo unit price across its constituent sale items
-     * so their sum matches the external combo price without rounding drift.
+     * Split an external combo unit price across its constituent sale items.
      *
      * @return array<int, float>
      */
     public function splitComboUnitPrices(float $comboUnitPrice, int $count): array
     {
-        if ($count <= 0) {
-            return [];
-        }
-
-        $totalCents = (int) round($comboUnitPrice * 100);
-        $baseCents = intdiv($totalCents, $count);
-        $remainderCents = $totalCents - ($baseCents * $count);
-
-        $prices = [];
-        for ($i = 0; $i < $count; $i++) {
-            $itemCents = $baseCents + ($i < $remainderCents ? 1 : 0);
-            $prices[] = round($itemCents / 100, 2);
-        }
-
-        return $prices;
-    }
-
-    /**
-     * Normalize external payment_status values ('paid'/1 or 'unpaid'/2).
-     */
-    private function normalizeWebhookPaymentStatus($rawStatus): ?int
-    {
-        if ($rawStatus === null || $rawStatus === '') {
-            return null;
-        }
-
-        if (is_numeric($rawStatus)) {
-            $intStatus = (int) $rawStatus;
-            return in_array($intStatus, [Sale::PAID, Sale::UNPAID], true) ? $intStatus : null;
-        }
-
-        $normalized = strtolower(trim((string) $rawStatus));
-        if ($normalized === 'paid') {
-            return Sale::PAID;
-        }
-        if ($normalized === 'unpaid') {
-            return Sale::UNPAID;
-        }
-
-        return null;
-    }
-
-    /**
-     * Sync sale payment_status, paid_amount, and SalesPayment records idempotently.
-     */
-    private function syncSalePaymentStatus(Sale $sale, int $paymentStatus): void
-    {
-        if ($paymentStatus === Sale::PAID) {
-            $sale->payment_status = Sale::PAID;
-            $sale->paid_amount = $sale->grand_total;
-
-            SalesPayment::firstOrCreate(
-                ['sale_id' => $sale->id],
-                [
-                    'payment_date' => Carbon::now(),
-                    'payment_type' => $sale->payment_type,
-                    'amount' => $sale->grand_total,
-                    'received_amount' => $sale->grand_total,
-                ]
-            );
-        } elseif ($paymentStatus === Sale::UNPAID) {
-            $sale->payment_status = Sale::UNPAID;
-            $sale->paid_amount = 0;
-            SalesPayment::where('sale_id', $sale->id)->delete();
-        }
+        return app(WebhookOrderService::class)->splitComboUnitPrices($comboUnitPrice, $count);
     }
 
 }

@@ -42,24 +42,6 @@ export const amountBeforeTax = (cartItem) => {
 }
 
 //Grand Total Calculation
-// export const calculateCartTotalTaxAmount = (carts, inputValue) => {
-//     if (!inputValue || !inputValue.tax_rate) return "0.00"; // Prevent errors
-//
-//     let taxValue = parseFloat(inputValue.tax_rate);
-//     let totalAmountBeforeTax = 0;
-//
-//     carts.forEach(cartItem => {
-//         totalAmountBeforeTax += parseFloat(cartItem.sub_total || 0);
-//     });
-//
-//     let totalAmountAfterDiscount = totalAmountBeforeTax + Number(inputValue.shipping) + Number(inputValue.cod) - Number(inputValue.discount);
-//
-//     let totalTax = (totalAmountAfterDiscount * taxValue) / (100 + taxValue);
-//
-//     return totalTax.toFixed(2);
-// };
-
-
 export const calculateCartTotalTaxAmount = (carts, inputValue) => {
     if (!inputValue || !inputValue.tax_rate) return "0.00";
 
