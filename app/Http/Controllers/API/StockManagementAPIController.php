@@ -1296,9 +1296,11 @@ class StockManagementAPIController extends AppBaseController
             $newStatus = $statusMap[$operation];
             $order->status = $newStatus;
 
-            // Update payment status if delivered
-            if ($operation == 'Delivered') {
-                $order->payment_status = 1;
+            $requestedPaymentStatus = $this->normalizeWebhookPaymentStatus($request->input('payment_status'));
+            if ($requestedPaymentStatus !== null) {
+                $this->syncSalePaymentStatus($order, $requestedPaymentStatus);
+            } elseif ($operation === 'Delivered') {
+                $this->syncSalePaymentStatus($order, Sale::PAID);
             }
 
             $order->save();
@@ -2036,6 +2038,56 @@ class StockManagementAPIController extends AppBaseController
         }
 
         return $prices;
+    }
+
+    /**
+     * Normalize external payment_status values ('paid'/1 or 'unpaid'/2).
+     */
+    private function normalizeWebhookPaymentStatus($rawStatus): ?int
+    {
+        if ($rawStatus === null || $rawStatus === '') {
+            return null;
+        }
+
+        if (is_numeric($rawStatus)) {
+            $intStatus = (int) $rawStatus;
+            return in_array($intStatus, [Sale::PAID, Sale::UNPAID], true) ? $intStatus : null;
+        }
+
+        $normalized = strtolower(trim((string) $rawStatus));
+        if ($normalized === 'paid') {
+            return Sale::PAID;
+        }
+        if ($normalized === 'unpaid') {
+            return Sale::UNPAID;
+        }
+
+        return null;
+    }
+
+    /**
+     * Sync sale payment_status, paid_amount, and SalesPayment records idempotently.
+     */
+    private function syncSalePaymentStatus(Sale $sale, int $paymentStatus): void
+    {
+        if ($paymentStatus === Sale::PAID) {
+            $sale->payment_status = Sale::PAID;
+            $sale->paid_amount = $sale->grand_total;
+
+            SalesPayment::firstOrCreate(
+                ['sale_id' => $sale->id],
+                [
+                    'payment_date' => Carbon::now(),
+                    'payment_type' => $sale->payment_type,
+                    'amount' => $sale->grand_total,
+                    'received_amount' => $sale->grand_total,
+                ]
+            );
+        } elseif ($paymentStatus === Sale::UNPAID) {
+            $sale->payment_status = Sale::UNPAID;
+            $sale->paid_amount = 0;
+            SalesPayment::where('sale_id', $sale->id)->delete();
+        }
     }
 
 }
