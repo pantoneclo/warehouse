@@ -185,6 +185,9 @@ class StockManagementAPIController extends AppBaseController
                 [
                     'order_process_fee' => 0.85
                 ],
+                [
+                    'tax_type' => $request->input('tax_type', Sale::INCLUSIVE)
+                ],
                 $additionalFields
             );
 
