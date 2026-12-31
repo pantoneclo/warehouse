@@ -306,6 +306,7 @@ class StockManagementAPIController extends AppBaseController
                         // Collect sale item data for bulk insert
                         $saleItemsData[] = [
                             'product_id' => $product->id,
+                            'combo_code' => $item['code'],
                             'sale_id' => $sale->id,
                             'product_price' => $unitPrice,
                             'net_unit_price' => $unitPrice,
@@ -355,6 +356,7 @@ class StockManagementAPIController extends AppBaseController
                     // Collect sale item data for bulk insert
                     $saleItemsData[] = [
                         'product_id' => $product->id,
+                        'combo_code' => null,
                         'sale_id' => $sale->id,
                         'product_price' => $item['price'],
                         'net_unit_price' => $item['price'],
