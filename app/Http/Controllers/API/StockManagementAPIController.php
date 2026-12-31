@@ -17,6 +17,7 @@ use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
 use App\Models\SalesPayment;
+use App\Models\Shipment;
 use App\Models\Warehouse;
 use App\Models\Country;
 use App\Repositories\StockManagementRepository;
@@ -1831,10 +1832,75 @@ class StockManagementAPIController extends AppBaseController
     public function webHookOrderCourierAssign(Request $request)
     {
         Log::info("Webhook order courier assign received", $request->all());
+
+        $validator = Validator::make($request->all(), [
+            'order_no' => 'required|string',
+            'parcel_company_id' => 'nullable|integer',
+            'courier' => 'nullable|string',
+            'courier_name' => 'nullable|string',
+            'parcel_number' => 'nullable|string',
+            'tracking_number' => 'nullable|string',
+            'status_description' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $sale = Sale::where('order_no', $request->order_no)->first();
+        if (!$sale) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Order not found.',
+            ], 404);
+        }
+
+        $courierMap = [
+            'GLS' => 1,
+            'EXPEDICO' => 2,
+            'REDEX' => 3,
+            'PACTIC' => 4,
+            'PACKETA' => 5,
+            'PATHAO' => 6,
+            'FAN COURIER' => 7,
+            'FEDEX' => 8,
+            'OVERSEAS' => 9,
+            'WAREHOUSE' => 10,
+            'DHL' => 11,
+        ];
+
+        $parcelCompanyId = $request->input('parcel_company_id');
+        if ($parcelCompanyId === null) {
+            $courierName = strtoupper(trim((string) ($request->input('courier') ?? $request->input('courier_name') ?? '')));
+            if ($courierName !== '' && isset($courierMap[$courierName])) {
+                $parcelCompanyId = $courierMap[$courierName];
+            }
+        }
+
+        $attributes = [];
+        if ($parcelCompanyId !== null) {
+            $attributes['parcel_company_id'] = (int) $parcelCompanyId;
+        }
+        $parcelNumber = $request->input('parcel_number') ?? $request->input('tracking_number');
+        if ($parcelNumber !== null) {
+            $attributes['parcel_number'] = $parcelNumber;
+        }
+        if ($request->filled('status_description')) {
+            $attributes['status_description'] = $request->input('status_description');
+        }
+
+        $shipment = Shipment::updateOrCreate(
+            ['sale_id' => $sale->id],
+            $attributes
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Order courier assigned successfully',
-            'data' => $request->all(),
+            'data' => $shipment,
         ], 200);
     }
 
