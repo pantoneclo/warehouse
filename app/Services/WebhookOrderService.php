@@ -11,15 +11,23 @@ class WebhookOrderService
 {
     private const COURIER_MAP = [
         'GLS' => 1,
+        'GHD' => 1,
+        'MYGLS' => 1,
         'EXPEDICO' => 2,
         'REDEX' => 3,
+        'REDX' => 3,
         'PACTIC' => 4,
+        'PACTICHD' => 4,
         'PACKETA' => 5,
+        'PHD' => 5,
         'PATHAO' => 6,
         'FAN COURIER' => 7,
+        'FANEU' => 7,
         'FEDEX' => 8,
         'OVERSEAS' => 9,
         'WAREHOUSE' => 10,
+        'WP' => 10,
+        'HD' => 10,
         'DHL' => 11,
     ];
 
@@ -66,7 +74,7 @@ class WebhookOrderService
         if ($normalized === 'paid') {
             return Sale::PAID;
         }
-        if ($normalized === 'unpaid') {
+        if (in_array($normalized, ['unpaid', 'pending', 'failed', 'cancelled'], true)) {
             return Sale::UNPAID;
         }
 
@@ -105,9 +113,28 @@ class WebhookOrderService
     {
         $parcelCompanyId = $payload['parcel_company_id'] ?? null;
         if ($parcelCompanyId === null) {
-            $courierName = strtoupper(trim((string) ($payload['courier'] ?? $payload['courier_name'] ?? '')));
-            if ($courierName !== '' && isset(self::COURIER_MAP[$courierName])) {
-                $parcelCompanyId = self::COURIER_MAP[$courierName];
+            $candidates = [
+                $payload['code'] ?? null,
+                $payload['courier_code'] ?? null,
+                $payload['courier'] ?? null,
+                $payload['courier_name'] ?? null,
+                $payload['name'] ?? null,
+            ];
+            foreach ($candidates as $candidate) {
+                $key = strtoupper(trim((string) $candidate));
+                if ($key === '') {
+                    continue;
+                }
+                if (isset(self::COURIER_MAP[$key])) {
+                    $parcelCompanyId = self::COURIER_MAP[$key];
+                    break;
+                }
+                foreach (self::COURIER_MAP as $mapKey => $mapId) {
+                    if (strlen($mapKey) >= 3 && str_contains($key, $mapKey)) {
+                        $parcelCompanyId = $mapId;
+                        break 2;
+                    }
+                }
             }
         }
 

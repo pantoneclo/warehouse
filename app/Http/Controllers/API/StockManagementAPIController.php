@@ -1303,11 +1303,24 @@ class StockManagementAPIController extends AppBaseController
             $order->status = $newStatus;
 
             $webhookService = app(WebhookOrderService::class);
-            $requestedPaymentStatus = $webhookService->normalizePaymentStatus($request->input('payment_status'));
+            $rawPaymentStatus = $request->input('payment_status') ?? data_get($order_details, 'paymentStatus');
+            $requestedPaymentStatus = $webhookService->normalizePaymentStatus($rawPaymentStatus);
             if ($requestedPaymentStatus !== null) {
                 $webhookService->syncPaymentStatus($order, $requestedPaymentStatus);
             } elseif ($operation === 'Delivered') {
                 $webhookService->syncPaymentStatus($order, Sale::PAID);
+            }
+
+            $courierService = is_array($order_details) ? ($order_details['courierServices'] ?? []) : [];
+            $trackingNumber = data_get($order_details, 'trackingNumber')
+                ?? $request->input('trackingNumber')
+                ?? $request->input('parcel_number');
+            if (!empty($courierService) || $trackingNumber !== null) {
+                $webhookService->assignCourier($order, [
+                    'code' => $courierService['code'] ?? null,
+                    'name' => $courierService['name'] ?? null,
+                    'parcel_number' => $trackingNumber,
+                ]);
             }
 
             $order->save();
