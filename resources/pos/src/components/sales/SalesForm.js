@@ -593,6 +593,7 @@ const SalesForm = (props) => {
             discount: prepareData.discount,
             tax_rate: prepareData.tax_rate,
             tax_amount: calculateCartTotalTaxAmount(updateProducts, saleValue),
+            tax_type: prepareData.order_tax_type || '1',
             sale_items: updateProducts,
             shipping: prepareData.shipping,
             cod: prepareData.cod,

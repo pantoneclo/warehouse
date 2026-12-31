@@ -160,6 +160,8 @@ class SaleRepository extends BaseRepository
             $saleInputArray['selling_value_eur'] = $converted['eur'];
             $saleInputArray['selling_value_usd'] = $converted['usd'];
 
+            $saleInputArray['tax_type']          = $input['order_tax_type'] ?? $input['tax_type'] ?? Sale::EXCLUSIVE;
+
             // Step 3: Create the sale
             /** @var Sale $sale */
             $sale = Sale::create($saleInputArray);
@@ -1240,6 +1242,8 @@ class SaleRepository extends BaseRepository
         $saleInputArray['conversion_rate']   = $converted['rate_eur'];
         $saleInputArray['selling_value_eur'] = $converted['eur'];
         $saleInputArray['selling_value_usd'] = $converted['usd'];
+
+        $saleInputArray['tax_type']          = $input['order_tax_type'] ?? $input['tax_type'] ?? $sale->tax_type ?? Sale::EXCLUSIVE;
 
         $sale->update($saleInputArray);
 
