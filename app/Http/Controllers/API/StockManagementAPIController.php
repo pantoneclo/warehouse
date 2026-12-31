@@ -283,43 +283,50 @@ class StockManagementAPIController extends AppBaseController
                     $comboRelations = $directComboProductsGrouped->get($item['code']) ?? collect();
                     $smallestQuantity = [];
 
+                    $validConstituents = [];
                     foreach ($comboRelations as $relation) {
-                        $productId = $relation->product_id;
-                        $product = $productsById->get($productId);
-
+                        $product = $productsById->get($relation->product_id);
                         if ($product) {
-                            // Perform stock management locally for each related product
-                            $this->managedStockPreloaded($product, $item['quantity'], $warehouse, $stocksByProductId);
+                            $validConstituents[] = $product;
+                        }
+                    }
 
-                            // Collect sale item data for bulk insert
-                            $saleItemsData[] = [
-                                'product_id' => $product->id,
-                                'sale_id' => $sale->id,
-                                'product_price' => $item['price'],
-                                'net_unit_price' => $item['price'],
-                                'tax_type' => $item['tax_type'] ?? 0,
-                                'tax_value' => $item['tax_value'] ?? 0,
-                                'tax_amount' => $item['tax_amount'] ?? 0,
-                                'discount_type' => $item['discount_type'] ?? 2,
-                                'discount_value' => $item['discount_value'] ?? 0,
-                                'discount_amount' => $item['discount_amount'] ?? 0,
-                                'sale_unit' => $item['sale_unit'] ?? 1,
-                                'quantity' => $item['quantity'],
-                                'sub_total' => $item['quantity'] * $item['price'],
-                                'created_at' => $now,
-                                'updated_at' => $now,
+                    $splitUnitPrices = $this->splitComboUnitPrices((float) $item['price'], count($validConstituents));
+
+                    foreach ($validConstituents as $index => $product) {
+                        // Perform stock management locally for each related product
+                        $this->managedStockPreloaded($product, $item['quantity'], $warehouse, $stocksByProductId);
+
+                        $unitPrice = $splitUnitPrices[$index];
+
+                        // Collect sale item data for bulk insert
+                        $saleItemsData[] = [
+                            'product_id' => $product->id,
+                            'sale_id' => $sale->id,
+                            'product_price' => $unitPrice,
+                            'net_unit_price' => $unitPrice,
+                            'tax_type' => $item['tax_type'] ?? Sale::INCLUSIVE,
+                            'tax_value' => $item['tax_value'] ?? 0,
+                            'tax_amount' => $item['tax_amount'] ?? 0,
+                            'discount_type' => $item['discount_type'] ?? 2,
+                            'discount_value' => $item['discount_value'] ?? 0,
+                            'discount_amount' => $item['discount_amount'] ?? 0,
+                            'sale_unit' => $item['sale_unit'] ?? 1,
+                            'quantity' => $item['quantity'],
+                            'sub_total' => round($item['quantity'] * $unitPrice, 2),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                        $processedProductIds[] = $product->id;
+
+                        // Get stock quantity for this product in the warehouse
+                        $manageStockProduct = $stocksByProductId->get($product->id);
+                        if ($manageStockProduct) {
+                            $smallestQuantity[] = $manageStockProduct->quantity;
+                            $comboRelatedItems[] = [
+                                'sku' => $product->code,
+                                'quantity' => $manageStockProduct->quantity,
                             ];
-                            $processedProductIds[] = $product->id;
-
-                            // Get stock quantity for this product in the warehouse
-                            $manageStockProduct = $stocksByProductId->get($productId);
-                            if ($manageStockProduct) {
-                                $smallestQuantity[] = $manageStockProduct->quantity;
-                                $comboRelatedItems[] = [
-                                    'sku' => $product->code,
-                                    'quantity' => $manageStockProduct->quantity,
-                                ];
-                            }
                         }
                     }
 
@@ -347,7 +354,7 @@ class StockManagementAPIController extends AppBaseController
                         'sale_id' => $sale->id,
                         'product_price' => $item['price'],
                         'net_unit_price' => $item['price'],
-                        'tax_type' => $item['tax_type'] ?? 0,
+                        'tax_type' => $item['tax_type'] ?? Sale::INCLUSIVE,
                         'tax_value' => $item['tax_value'] ?? 0,
                         'tax_amount' => $item['tax_amount'] ?? 0,
                         'discount_type' => $item['discount_type'] ?? 2,
@@ -1940,7 +1947,30 @@ class StockManagementAPIController extends AppBaseController
         }
     }
 
+    /**
+     * Split an external combo unit price across its constituent sale items
+     * so their sum matches the external combo price without rounding drift.
+     *
+     * @return array<int, float>
+     */
+    public function splitComboUnitPrices(float $comboUnitPrice, int $count): array
+    {
+        if ($count <= 0) {
+            return [];
+        }
 
+        $totalCents = (int) round($comboUnitPrice * 100);
+        $baseCents = intdiv($totalCents, $count);
+        $remainderCents = $totalCents - ($baseCents * $count);
+
+        $prices = [];
+        for ($i = 0; $i < $count; $i++) {
+            $itemCents = $baseCents + ($i < $remainderCents ? 1 : 0);
+            $prices[] = round($itemCents / 100, 2);
+        }
+
+        return $prices;
+    }
 
 }
 
