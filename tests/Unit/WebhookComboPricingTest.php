@@ -48,9 +48,4 @@ class WebhookComboPricingTest extends TestCase
     {
         $this->assertTrue(in_array('combo_code', (new \App\Models\SaleItem())->getFillable(), true));
     }
-
-    public function test_sale_items_table_has_combo_code_column(): void
-    {
-        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('sale_items', 'combo_code'));
-    }
 }

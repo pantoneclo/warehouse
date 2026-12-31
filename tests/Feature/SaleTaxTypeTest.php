@@ -20,6 +20,7 @@ class SaleTaxTypeTest extends TestCase
     public function test_sales_table_has_tax_type_column(): void
     {
         $this->assertTrue(Schema::hasColumn('sales', 'tax_type'));
+        $this->assertTrue(Schema::hasColumn('sale_items', 'combo_code'));
     }
 
     public function test_webhook_order_stores_inclusive_tax_type_on_sale(): void
